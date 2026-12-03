@@ -28,15 +28,13 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          JOB_ROLE: "Logistics Coordinator"
+          JOB_ROLE: "Logistics & Warehouse Operations Specialist"
         run: python bot.py
 
-      - name: Save Excel File to GitHub
+      - name: Save Files to GitHub
         run: |
           git config user.name "Job Bot"
           git config user.email "bot@github.com"
-          if [ -f "sent_companies.xlsx" ]; then
-            git add sent_companies.xlsx
-            git commit -m "Update daily sent companies list" || echo "No changes"
-            git push
-          fi
+          git add sent_companies.xlsx sent_data.json
+          git commit -m "Update daily sent companies list" || echo "No changes"
+          git push
