@@ -4,17 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Poland Logistics Job Bot Dashboard</title>
-  <script src="https://sheetjs.com"></script>
   <style>
     body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
-    .container { max-width: 900px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-    h1 { text-align: center; color: #1f2328; }
-    .controls { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 20px 0; }
-    .btn { padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; color: white; border: none; cursor: pointer; font-size: 14px; }
-    .btn-green { background: #2ea44f; }
+    .container { max-width: 950px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    h1 { text-align: center; color: #1f2328; margin-bottom: 5px; }
+    .status-badge { text-align: center; font-size: 15px; font-weight: bold; padding: 8px; border-radius: 6px; margin: 10px auto; max-width: 400px; background: #eef6ff; color: #0969da; }
+    .token-box { display: flex; gap: 8px; justify-content: center; margin: 15px 0; flex-wrap: wrap; }
+    .token-box input { padding: 10px; border: 1px solid #d0d7de; border-radius: 6px; width: 260px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 20px 0; }
+    .btn { padding: 12px 18px; border-radius: 8px; text-decoration: none; font-weight: bold; color: white; border: none; cursor: pointer; font-size: 14px; }
     .btn-blue { background: #0969da; }
+    .btn-red { background: #cf222e; }
+    .btn-green { background: #2ea44f; }
     .btn-dark { background: #24292f; }
-    .stats { text-align: center; font-size: 18px; font-weight: bold; margin-bottom: 15px; color: #0969da; }
+    .stats { text-align: center; font-size: 18px; font-weight: bold; margin: 15px 0; color: #1f2328; }
     table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 14px; }
     th, td { border: 1px solid #d0d7de; padding: 10px; text-align: left; }
     th { background: #f6f8fa; }
@@ -24,16 +27,23 @@
 <body>
   <div class="container">
     <h1>🇵🇱 Poland Job Outreach Bot</h1>
-    <div class="stats" id="totalCount">Total Companies Contacted: Loading...</div>
+    <div class="status-badge" id="botStatus">Bot Status: Checking...</div>
+    <div class="stats" id="totalCount">Total Companies Contacted: 0</div>
+
+    <div class="token-box" id="tokenSection">
+      <input type="password" id="ghToken" placeholder="Paste GitHub Token (ghp_...) for Start/Stop">
+      <button class="btn btn-dark" onclick="saveToken()">Save Token</button>
+    </div>
 
     <div class="controls">
-      <a class="btn btn-blue" href="https://github.com" target="_blank">▶ Start Manually (Run Bot)</a>
-      <a class="btn btn-green" href="./sent_companies.xlsx" download>⬇ Download Excel (.xlsx)</a>
-      <button class="btn btn-dark" onclick="loadExcelData()">🔄 Refresh Live Data</button>
+      <button class="btn btn-blue" onclick="startBot()">▶ Start Bot Now</button>
+      <button class="btn btn-red" onclick="stopBot()">⏹ Stop Bot</button>
+      <a class="btn btn-green" href="./sent_companies.xlsx" download>⬇ Download Excel</a>
+      <button class="btn btn-dark" onclick="refreshAll()">🔄 Refresh</button>
     </div>
 
     <div style="overflow-x:auto;">
-      <table id="dataTable">
+      <table>
         <thead>
           <tr>
             <th>#</th>
@@ -45,47 +55,127 @@
           </tr>
         </thead>
         <tbody id="tableBody">
-          <tr><td colspan="6" style="text-align:center;">Loading live data...</td></tr>
+          <tr><td colspan="6" style="text-align:center;">Loading data...</td></tr>
         </tbody>
       </table>
     </div>
   </div>
 
   <script>
-    async function loadExcelData() {
+    const REPO = "par01p/poland-job-bot";
+    const WORKFLOW = "daily_bot.yml";
+
+    function getToken() {
+      return localStorage.getItem("gh_pat") || "";
+    }
+
+    function saveToken() {
+      const val = document.getElementById("ghToken").value.trim();
+      if (val) {
+        localStorage.setItem("gh_pat", val);
+        alert("Token saved! Ab aap seedha Start aur Stop button use kar sakte hain.");
+        checkBotStatus();
+      }
+    }
+
+    async function checkBotStatus() {
       try {
-        const response = await fetch('./sent_companies.xlsx?t=' + new Date().getTime());
-        if (!response.ok) {
-          document.getElementById('totalCount').innerText = "Abhi tak koi mail nahi bheja gaya hai (0 Sent)";
-          document.getElementById('tableBody').innerHTML = '<tr><td colspan="6" style="text-align:center;">Pehli baar bot run hone ke baad data yahan dikhega.</td></tr>';
+        const res = await fetch(`https://github.com{REPO}/actions/runs?per_page=1`);
+        const data = await res.json();
+        if (data.workflow_runs && data.workflow_runs.length > 0) {
+          const run = data.workflow_runs[0];
+          const statusEl = document.getElementById("botStatus");
+          if (run.status === "in_progress" || run.status === "queued") {
+            statusEl.innerText = "Bot Status: 🟢 RUNNING (Emails bheje ja rahe hain...)";
+            statusEl.style.background = "#dafbe1";
+            statusEl.style.color = "#1a7f37";
+          } else {
+            statusEl.innerText = `Bot Status: ⚪ IDLE (Last Run: ${run.conclusion || run.status})`;
+            statusEl.style.background = "#eef6ff";
+            statusEl.style.color = "#0969da";
+          }
+        }
+      } catch (e) {
+        document.getElementById("botStatus").innerText = "Bot Status: Ready";
+      }
+    }
+
+    async function startBot() {
+      const token = getToken();
+      if (!token) return alert("Pehle upar box mein apna GitHub Token paste karke Save karein!");
+      const res = await fetch(`https://github.com{REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}`, "Accept": "application/vnd.github.v3+json" },
+        body: JSON.stringify({ ref: "main" })
+      });
+      if (res.ok) {
+        alert("✅ Bot Start ho gaya hai! 10 second baad Refresh dabayein.");
+        setTimeout(checkBotStatus, 4000);
+      } else {
+        alert("❌ Start failed. Apna GitHub Token check karein (repo aur workflow permission honi chahiye).");
+      }
+    }
+
+    async function stopBot() {
+      const token = getToken();
+      if (!token) return alert("Pehle apna GitHub Token save karein!");
+      const runsRes = await fetch(`https://github.com{REPO}/actions/runs?status=in_progress`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const runsData = await runsRes.json();
+      if (!runsData.workflow_runs || runsData.workflow_runs.length === 0) {
+        return alert("Abhi koi bot nahi chal raha hai.");
+      }
+      const runId = runsData.workflow_runs[0].id;
+      const cancelRes = await fetch(`https://github.com{REPO}/actions/runs/${runId}/cancel`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      if (cancelRes.ok) {
+        alert("⏹ Bot ko Stop karne ka command bhej diya gaya hai!");
+        setTimeout(checkBotStatus, 3000);
+      } else {
+        alert("❌ Bot stop nahi ho paya.");
+      }
+    }
+
+    async function loadTableData() {
+      try {
+        const res = await fetch(`./sent_data.json?t=${Date.now()}`);
+        if (!res.ok) {
+          document.getElementById("tableBody").innerHTML = '<tr><td colspan="6" style="text-align:center;">Abhi koi data nahi hai. Start Bot dabayein!</td></tr>';
           return;
         }
-        const arrayBuffer = await response.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json(sheet);
-
-        document.getElementById('totalCount').innerText = `Total Companies Contacted: ${rows.length}`;
-        const tbody = document.getElementById('tableBody');
+        const rows = await res.json();
+        document.getElementById("totalCount").innerText = `Total Companies Contacted: ${rows.length}`;
+        const tbody = document.getElementById("tableBody");
         tbody.innerHTML = "";
-
-        rows.slice().reverse().forEach((row, index) => {
-          const tr = document.createElement('tr');
+        rows.slice().reverse().forEach((row, idx) => {
+          const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${rows.length - index}</td>
-            <td>${row['Company Name'] || ''}</td>
-            <td>${row['Location'] || ''}</td>
-            <td>${row['Email ID'] || ''}</td>
-            <td>${row['Date Sent'] || ''}</td>
-            <td>${row['Status'] || ''}</td>
+            <td>${rows.length - idx}</td>
+            <td>${row["Company Name"] || ""}</td>
+            <td>${row["Location"] || ""}</td>
+            <td>${row["Email ID"] || ""}</td>
+            <td>${row["Date Sent"] || ""}</td>
+            <td>${row["Status"] || ""}</td>
           `;
           tbody.appendChild(tr);
         });
       } catch (e) {
-        document.getElementById('totalCount').innerText = "Data load karne mein samasya aayi.";
+        document.getElementById("tableBody").innerHTML = '<tr><td colspan="6" style="text-align:center;">Data load nahi ho saka.</td></tr>';
       }
     }
-    loadExcelData();
+
+    function refreshAll() {
+      checkBotStatus();
+      loadTableData();
+    }
+
+    if (getToken()) {
+      document.getElementById("ghToken").placeholder = "Token Saved ✅";
+    }
+    refreshAll();
   </script>
 </body>
 </html>
