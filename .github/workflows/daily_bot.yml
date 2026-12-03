@@ -2,8 +2,8 @@ name: Daily Poland Job Bot
 
 on:
   schedule:
-    - cron: '0 8 * * *' # Roz subah 8:00 UTC par chalega
-  workflow_dispatch: # Manual button se bhi chala sakte hain
+    - cron: '0 8 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -35,6 +35,8 @@ jobs:
         run: |
           git config user.name "Job Bot"
           git config user.email "bot@github.com"
-          git add sent_companies.xlsx
-          git commit -m "Update daily sent companies list" || exit 0
-          git push
+          if [ -f "sent_companies.xlsx" ]; then
+            git add sent_companies.xlsx
+            git commit -m "Update daily sent companies list" || echo "No changes"
+            git push
+          fi
