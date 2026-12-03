@@ -1,0 +1,40 @@
+name: Daily Poland Job Bot
+
+on:
+  schedule:
+    - cron: '0 8 * * *' # Roz subah 8:00 UTC par chalega
+  workflow_dispatch: # Manual button se bhi chala sakte hain
+
+permissions:
+  contents: write
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Job Bot
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          JOB_ROLE: "Logistics Coordinator"
+        run: python bot.py
+
+      - name: Save Excel File to GitHub
+        run: |
+          git config user.name "Job Bot"
+          git config user.email "bot@github.com"
+          git add sent_companies.xlsx
+          git commit -m "Update daily sent companies list" || exit 0
+          git push
