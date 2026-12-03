@@ -35,37 +35,75 @@ sent_emails = set(df["Email ID"].dropna().str.lower().tolist())
 sent_companies = set(df["Company Name"].dropna().str.lower().tolist())
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
 
-def scrape_panorama_firm(city, page):
+def fetch_polish_companies_from_osm():
+    overpass_url = "https://overpass-api.de"
+    query = """
+    [out:json][timeout:25];
+    area["ISO3166-1"="PL"][admin_level=2]->.poland;
+    (
+      node["office"="logistics"](area.poland);
+      way["office"="logistics"](area.poland);
+      node["industrial"="logistics"](area.poland);
+      way["industrial"="logistics"](area.poland);
+      node["shop"="transport"](area.poland);
+      way["building"="warehouse"]["name"](area.poland);
+    );
+    out tags center 300;
+    """
     companies = []
-    city_slug = urllib.parse.quote(city.lower())
-    url = f"https://panoramafirm.pl{city_slug},firmy,{page}.html"
     try:
-        res = requests.get(url, headers=HEADERS, timeout=12)
-        soup = BeautifulSoup(res.text, "html.parser")
-        for card in soup.select("li.card, div.company-item, article"):
-            name_el = card.select_one("h2 a, a.company-name")
-            if not name_el:
-                continue
-            name = name_el.get_text(strip=True)
-            card_text = str(card)
-            emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", card_text)
-            if not emails:
-                comp_url = urllib.parse.urljoin("https://panoramafirm.pl", name_el.get("href", ""))
-                try:
-                    r2 = requests.get(comp_url, headers=HEADERS, timeout=8)
-                    emails = re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", r2.text)
-                except:
-                    pass
-            valid_emails = [e.lower() for e in emails if not e.lower().endswith(('.png', '.jpg', '.gif', '.svg', 'panoramafirm.pl'))]
-            if name and valid_emails:
-                companies.append((name, valid_emails[0]))
+        res = requests.post(overpass_url, data={"data": query}, timeout=30)
+        data = res.json()
+        for el in data.get("elements", []):
+            tags = el.get("tags", {})
+            name = tags.get("name")
+            website = tags.get("website") or tags.get("contact:website")
+            email = tags.get("email") or tags.get("contact:email")
+            city = tags.get("addr:city", "Poland")
+            if name and (email or website):
+                companies.append({
+                    "name": name,
+                    "city": city,
+                    "email": email.lower() if email else None,
+                    "website": website
+                })
     except Exception as e:
-        print(f"Directory error for {city}: {e}")
+        print(f"OSM API error: {e}")
+    random.shuffle(companies)
     return companies
+
+def extract_email_from_website(base_url):
+    if not base_url:
+        return None
+    if not base_url.startswith("http"):
+        base_url = "https://" + base_url
+    found_emails = set()
+    urls_to_check = [base_url]
+    try:
+        res = requests.get(base_url, headers=HEADERS, timeout=8, verify=False)
+        found_emails.update(re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", res.text))
+        if not found_emails:
+            soup = BeautifulSoup(res.text, "html.parser")
+            for a in soup.find_all("a", href=True):
+                href = a["href"].lower()
+                if any(k in href for k in ["kontakt", "contact", "career", "kariera", "praca", "o-nas"]):
+                    full = urllib.parse.urljoin(base_url, a["href"])
+                    if full not in urls_to_check and len(urls_to_check) < 3:
+                        urls_to_check.append(full)
+        for u in urls_to_check[1:]:
+            try:
+                r2 = requests.get(u, headers=HEADERS, timeout=6, verify=False)
+                found_emails.update(re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", r2.text))
+            except:
+                pass
+    except:
+        pass
+    bad = ('.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.css', '.js', 'sentry.io', 'wixpress.com', 'example.com')
+    valid = [e.lower() for e in found_emails if not e.lower().endswith(bad) and len(e) < 60]
+    return valid[0] if valid else None
 
 def generate_ai_email(company_name, location):
     if model:
@@ -111,42 +149,42 @@ def send_email(to_email, company_name, body):
         smtp.login(GMAIL_USER, GMAIL_APP_PASSWORD)
         smtp.send_message(msg)
 
-cities = ["warszawa", "gdansk", "gdynia", "wroclaw", "poznan", "krakow", "lodz", "szczecin", "katowice", "gliwice", "bydgoszcz", "lublin"]
-random.shuffle(cities)
+companies_list = fetch_polish_companies_from_osm()
+print(f"Found {len(companies_list)} companies from OpenStreetMap Poland")
 
 new_records = []
 count = 0
 
-for city in cities:
+for comp in companies_list:
     if count >= 20:
         break
-    for page in range(1, 5):
-        if count >= 20:
-            break
-        found = scrape_panorama_firm(city, page)
-        for name, email in found:
-            if count >= 20:
-                break
-            if email in sent_emails or name.lower() in sent_companies:
-                continue
-            try:
-                city_clean = city.capitalize()
-                body = generate_ai_email(name, city_clean)
-                send_email(email, name, body)
-                new_records.append({
-                    "Company Name": name,
-                    "Location": f"{city_clean}, Poland",
-                    "Email ID": email,
-                    "Date Sent": datetime.now().strftime("%Y-%m-%d"),
-                    "Status": "Sent"
-                })
-                sent_emails.add(email)
-                sent_companies.add(name.lower())
-                count += 1
-                print(f"[{count}/20] Sent to {name} ({email})")
-                time.sleep(8)
-            except Exception as e:
-                print(f"Failed for {email}: {e}")
+    name = comp["name"]
+    city = comp["city"]
+    if name.lower() in sent_companies:
+        continue
+
+    email = comp["email"] or extract_email_from_website(comp["website"])
+    if not email or email in sent_emails:
+        continue
+
+    try:
+        loc_str = f"{city}, Poland" if "poland" not in city.lower() else city
+        body = generate_ai_email(name, loc_str)
+        send_email(email, name, body)
+        new_records.append({
+            "Company Name": name,
+            "Location": loc_str,
+            "Email ID": email,
+            "Date Sent": datetime.now().strftime("%Y-%m-%d"),
+            "Status": "Sent"
+        })
+        sent_emails.add(email)
+        sent_companies.add(name.lower())
+        count += 1
+        print(f"[{count}/20] Sent to {name} ({email})")
+        time.sleep(8)
+    except Exception as e:
+        print(f"Failed for {email}: {e}")
 
 if new_records:
     df = pd.concat([df, pd.DataFrame(new_records)], ignore_index=True)
