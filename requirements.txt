@@ -1,0 +1,6 @@
+duckduckgo-search
+google-generativeai
+pandas
+openpyxl
+requests
+beautifulsoup4
