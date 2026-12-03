@@ -2,18 +2,90 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Poland Logistics Job Bot</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poland Logistics Job Bot Dashboard</title>
+  <script src="https://sheetjs.com"></script>
   <style>
-    body { font-family: Arial, sans-serif; text-align: center; padding: 60px; background: #f4f6f8; }
-    .card { background: white; max-width: 500px; margin: auto; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-    .btn { display: inline-block; margin-top: 20px; padding: 14px 28px; background: #2ea44f; color: white; text-decoration: none; font-weight: bold; border-radius: 8px; }
+    body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
+    .container { max-width: 900px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    h1 { text-align: center; color: #1f2328; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 20px 0; }
+    .btn { padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; color: white; border: none; cursor: pointer; font-size: 14px; }
+    .btn-green { background: #2ea44f; }
+    .btn-blue { background: #0969da; }
+    .btn-dark { background: #24292f; }
+    .stats { text-align: center; font-size: 18px; font-weight: bold; margin-bottom: 15px; color: #0969da; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 14px; }
+    th, td { border: 1px solid #d0d7de; padding: 10px; text-align: left; }
+    th { background: #f6f8fa; }
+    tr:nth-child(even) { background: #f9fbfc; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Poland Job Outreach Bot</h1>
-    <p>Roz 20 nayi Polish logistics companies ko automatically job mail bheja jaata hai.</p>
-    <a class="btn" href="./sent_companies.xlsx" download>Download Excel Sheet</a>
+  <div class="container">
+    <h1>🇵🇱 Poland Job Outreach Bot</h1>
+    <div class="stats" id="totalCount">Total Companies Contacted: Loading...</div>
+
+    <div class="controls">
+      <a class="btn btn-blue" href="https://github.com" target="_blank">▶ Start Manually (Run Bot)</a>
+      <a class="btn btn-green" href="./sent_companies.xlsx" download>⬇ Download Excel (.xlsx)</a>
+      <button class="btn btn-dark" onclick="loadExcelData()">🔄 Refresh Live Data</button>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table id="dataTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Company Name</th>
+            <th>Location</th>
+            <th>Email ID</th>
+            <th>Date Sent</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="6" style="text-align:center;">Loading live data...</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
+
+  <script>
+    async function loadExcelData() {
+      try {
+        const response = await fetch('./sent_companies.xlsx?t=' + new Date().getTime());
+        if (!response.ok) {
+          document.getElementById('totalCount').innerText = "Abhi tak koi mail nahi bheja gaya hai (0 Sent)";
+          document.getElementById('tableBody').innerHTML = '<tr><td colspan="6" style="text-align:center;">Pehli baar bot run hone ke baad data yahan dikhega.</td></tr>';
+          return;
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet);
+
+        document.getElementById('totalCount').innerText = `Total Companies Contacted: ${rows.length}`;
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = "";
+
+        rows.slice().reverse().forEach((row, index) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${rows.length - index}</td>
+            <td>${row['Company Name'] || ''}</td>
+            <td>${row['Location'] || ''}</td>
+            <td>${row['Email ID'] || ''}</td>
+            <td>${row['Date Sent'] || ''}</td>
+            <td>${row['Status'] || ''}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        document.getElementById('totalCount').innerText = "Data load karne mein samasya aayi.";
+      }
+    }
+    loadExcelData();
+  </script>
 </body>
 </html>
