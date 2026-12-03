@@ -39,7 +39,7 @@ HEADERS = {
     "Accept-Language": "pl-PL,pl;q=0.9,en;q=0.8"
 }
 
-def scrape_panorama_firm(city, page=1):
+def scrape_panorama_firm(city, page):
     companies = []
     city_slug = urllib.parse.quote(city.lower())
     url = f"https://panoramafirm.pl{city_slug},firmy,{page}.html"
@@ -120,7 +120,7 @@ count = 0
 for city in cities:
     if count >= 20:
         break
-    for page in:
+    for page in range(1, 5):
         if count >= 20:
             break
         found = scrape_panorama_firm(city, page)
